@@ -1160,6 +1160,9 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   }, []);
 
   const [themeAssets, setThemeAssets] = useState<Record<string, string>>(() => initialThemeAssets ?? {});
+  const loadedThemeAssetIdsRef = useRef<Set<string>>(
+    new Set(Object.keys(initialThemeAssets ?? {}))
+  );
   const [slotIconWidth, setSlotIconWidth] = useState<number | null>(null);
   const [slotIconHeight, setSlotIconHeight] = useState<number | null>(null);
   const [slotRowStep, setSlotRowStep] = useState<number | null>(null);
@@ -1990,21 +1993,40 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   }, [desktopReady]);
 
   useEffect(() => {
-    const ids = collectThemeAssetIds(draftTheme);
-    if (ids.length === 0) {
-      return;
-    }
+    const allIds = collectThemeAssetIds(draftTheme);
+    const missingIds = allIds.filter((id) => !loadedThemeAssetIdsRef.current.has(id));
+    if (missingIds.length === 0) return;
 
     let disposed = false;
-    void getThemeAssetMap(ids).then((map) => {
-      if (disposed) {
-        return;
+    let cancelIdle: (() => void) | null = null;
+
+    const fetchAssets = () => {
+      void getThemeAssetMap(missingIds).then((map) => {
+        if (disposed) return;
+        for (const id of Object.keys(map)) {
+          loadedThemeAssetIdsRef.current.add(id);
+        }
+        setThemeAssets((previous) => ({ ...previous, ...map }));
+      });
+    };
+
+    const isFirstRun = loadedThemeAssetIdsRef.current.size === Object.keys(initialThemeAssets ?? {}).length;
+    if (isFirstRun && typeof window !== "undefined") {
+      const w = window as any;
+      if (typeof w.requestIdleCallback === "function") {
+        const handle = w.requestIdleCallback(fetchAssets, { timeout: 2400 });
+        cancelIdle = () => w.cancelIdleCallback?.(handle);
+      } else {
+        const timer = setTimeout(fetchAssets, 500);
+        cancelIdle = () => clearTimeout(timer);
       }
-      setThemeAssets((previous) => ({ ...previous, ...map }));
-    });
+    } else {
+      fetchAssets();
+    }
 
     return () => {
       disposed = true;
+      cancelIdle?.();
     };
   }, [draftTheme, themeAssetKey]);
 

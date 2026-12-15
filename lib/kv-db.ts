@@ -121,8 +121,12 @@ export function hydrateKvDb(): Promise<void> {
     _hydratePromise = (async () => {
         // Load existing IDB data into cache
         const all = await kvDb.entries.toArray();
+        let count = 0;
         for (const { key, value } of all) {
             if (!_cache.has(key)) _cache.set(key, value);
+            if (++count % 300 === 0) {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            }
         }
 
         // Migrate from localStorage

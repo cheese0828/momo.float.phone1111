@@ -244,6 +244,29 @@ export function MainApp() {
     void navigator.storage?.persist?.().catch(() => {});
 
     void (async () => {
+      const fontWarmPromise = (async () => {
+        try {
+          const warmTask = async () => {
+            const coreFonts = [
+              "/fonts/huiwen.woff2",
+              "/fonts/splash/inter-400.woff2",
+              "/fonts/splash/inter-500.woff2",
+            ];
+            await Promise.all(coreFonts.map((url) => cacheFontUrl(url).catch(() => undefined)));
+            if (document.fonts) {
+              await Promise.all([
+                document.fonts.load('400 1em "Inter"').catch(() => []),
+                document.fonts.load('400 1em "Huiwen"').catch(() => []),
+              ]);
+            }
+          };
+          await Promise.race([
+            warmTask(),
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+          ]);
+        } catch {}
+      })();
+
       await hydrateKvDb();
       if (cancelled) return;
       // 水合失败绝不放行：此时所有 KV 数据（设置/绑定/线下记录等）在内存里都是
@@ -264,6 +287,7 @@ export function MainApp() {
         console.warn("[MainApp] desktop theme preload failed:", error);
       }
 
+      await fontWarmPromise;
       if (cancelled) return;
       setPreparedDesktopTheme(nextPreparedTheme);
       setHydrated(true);

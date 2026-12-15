@@ -252,14 +252,32 @@ export async function getThemeAssetMap(ids: string[]): Promise<Record<string, st
   uniqueIds.forEach((id) => {
     if (/^(?:https?:|data:|blob:)/i.test(id)) map[id] = id;
   });
-  const rows = await Promise.all(storedIds.map((id) => readAssetRecord(id)));
-  rows.forEach((row) => {
-    if (!row) {
-      return;
-    }
-    map[row.id] = row.dataUrl;
-  });
-  return map;
+  if (storedIds.length === 0) return map;
+
+  const database = await openThemeDb();
+  if (!database) return map;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(THEME_ASSET_STORE, "readonly");
+      const store = transaction.objectStore(THEME_ASSET_STORE);
+
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+
+      for (const id of storedIds) {
+        const req = store.get(id);
+        req.onsuccess = () => {
+          const row = req.result as ThemeAssetRecord | undefined;
+          if (row?.dataUrl) map[row.id] = row.dataUrl;
+        };
+      }
+    });
+    return map;
+  } finally {
+    database.close();
+  }
 }
 
 export async function readThemeAssetRecords(ids: string[]): Promise<ThemeAssetRecord[]> {
